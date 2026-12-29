@@ -1,12 +1,12 @@
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,robotType='mbot',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,alarmPlaying=false,lastDistance=null,seq=0,rxBuffer=[];
+const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,alarmPlaying=false,lastDistance=null,seq=0,rxBuffer=[];
 const log=(s)=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+s+'\n'+$('log').textContent).slice(0,1800)};
 const setConnection=(kind)=>{connected=true;$('dot').classList.add('on');$('connection').textContent='Connected · '+kind;$('linkTile').textContent=kind;log('Connected via '+kind)};
 const setDisconnected=()=>{connected=false;robotType='mbot';writer=null;characteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
 // Makeblock mBot serial protocol: FF 55, payload length, index, action, device, data.
 function makeblockFrame(action,deviceId,data=[]){const payload=[seq++&255,action,deviceId,...data];return new Uint8Array([0xff,0x55,payload.length,...payload]);}
 const i16=v=>{const n=Math.max(-255,Math.min(255,Math.round(v)));return [n&255,(n>>8)&255]};
-async function send(bytes){if(!connected)throw Error('Connect to a robot first');if(!['mbot','ai-bot'].includes(robotType))throw Error('This robot profile is inspection-only; movement commands are disabled until its protocol is identified.');if(writer)await writer.write(bytes);else if(characteristic){await characteristic.writeValue(bytes)}else throw Error('No writable connection')}
+async function send(bytes){if(!connected)throw Error('Connect to a robot first');if(robotType!=='mbot1')throw Error('The '+(robotType==='mbot2'?'mBot 2':'mBot NEO')+' CyberPi profile is selected. CyberPi command-bridge support is required before movement commands can be sent safely.');if(writer)await writer.write(bytes);else if(characteristic){await characteristic.writeValue(bytes)}else throw Error('No writable connection')}
 async function motor(left,right){try{await send(makeblockFrame(2,10,[9,...i16(left)]));await send(makeblockFrame(2,10,[10,...i16(right)]))}catch(e){log('Motor command: '+e.message)}}
 function stopDrive(){if(driveTimer){clearInterval(driveTimer);driveTimer=null}if(connected)motor(0,0).catch(()=>{});$('stateTile').textContent='Idle'}
 function drive(direction){if(!connected){log('Connect before driving');return}if(driveTimer)clearInterval(driveTimer);const s=Math.round(+$('speed').value*2.55);let l=0,r=0;if(direction==='forward'){l=-s;r=s}if(direction==='backward'){l=s;r=-s}if(direction==='left'){l=-s;r=-s}if(direction==='right'){l=s;r=s}motor(l,r);$('stateTile').textContent=direction;driveTimer=setInterval(()=>motor(l,r),180)}
@@ -19,12 +19,49 @@ $('bluetooth').onclick=()=>openRobotSetup('bluetooth');
 $('usb').onclick=()=>openRobotSetup('usb');
 $('closeSetup').onclick=closeRobotSetup;
 $('cancelSetup').onclick=closeRobotSetup;
-$('robotTypeSelect').onchange=()=>{const t=$('robotTypeSelect').value;$('robotProfileNote').textContent=t==='ai-bot'?'Uses the mBot-compatible command profile. Choose this only if your AI bot uses the same motor and sensor protocol.':t==='im-master'?'Bluetooth discovery only. Movement commands remain disabled until its protocol is confirmed.':'Uses the Makeblock mBot motor and sensor command profile.';};
-$('confirmConnect').onclick=()=>{robotType=$('robotTypeSelect').value;robotName=$('robotName').value.trim()||'My Robot';closeRobotSetup();log('Selected '+robotName+' · '+robotType);if(robotType==='im-master'){if(connectTransport==='usb'){log('iM.Master currently supports Bluetooth discovery only.');return;}$('imMaster').click();}else if(connectTransport==='usb'){connectUsb();}else{connectBluetooth();}};
+let selectedRobot='mbot1';
+const robotProfiles={
+'mbot1':{name:'mBot 1',family:'mCore',note:'mBot 1 selected. Twinkle will load the mCore motor and sensor profile.'},
+'mbot-neo':{name:'mBot NEO',family:'CyberPi',note:'mBot NEO selected. Uses CyberPi, mBot2 Shield, encoder motors and Ultrasonic Sensor 2.'},
+'mbot2':{name:'mBot 2',family:'CyberPi',note:'mBot 2 selected. Uses CyberPi, mBot2 Shield, encoder motors and Ultrasonic Sensor 2.'}
+};
+document.querySelectorAll('[data-robot]').forEach(card=>card.addEventListener('click',()=>{
+ selectedRobot=card.dataset.robot;
+ document.querySelectorAll('[data-robot]').forEach(item=>{const active=item===card;item.classList.toggle('selected',active);item.setAttribute('aria-pressed',String(active));});
+ $('robotProfileNote').textContent=robotProfiles[selectedRobot].note;
+}));
+$('confirmConnect').onclick=()=>{
+ robotType=selectedRobot;robotName=$('robotName').value.trim()||robotProfiles[robotType].name;closeRobotSetup();
+ log('Selected '+robotName+' · '+robotProfiles[robotType].name+' profile');
+ if(connectTransport==='usb'&&robotType!=='mbot1'){
+  log(robotProfiles[robotType].family+' USB control needs a CyberPi command bridge; Twinkle will not send mCore motor commands to this robot.');
+  $('connection').textContent='CyberPi profile selected · bridge required';return;
+ }
+ if(connectTransport==='usb')connectUsb();else connectBluetooth();
+};
 
 $('stop').onclick=stopDrive
 $('speed').oninput=()=>$('speedValue').textContent=$('speed').value+'%';$('slow').onclick=()=>{$('speed').value=20;$('speedValue').textContent='20%'};$('normal').onclick=()=>{$('speed').value=35;$('speedValue').textContent='35%'};
-async function connectBluetooth(){try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000ffe1-0000-1000-8000-00805f9b34fb']});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();const svc=await server.getPrimaryService('0000ffe1-0000-1000-8000-00805f9b34fb');characteristic=await svc.getCharacteristic('0000ffe3-0000-1000-8000-00805f9b34fb');try{const notify=await svc.getCharacteristic('0000ffe2-0000-1000-8000-00805f9b34fb');await notify.startNotifications();notify.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength)))}catch(e){log('Connected, but sensor notifications are unavailable: '+e.message)}setConnection('Bluetooth · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}}
+async function connectBluetooth(){try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');if(robotType!=='mbot1'){await connectCyberPiDiscovery();return;}device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000ffe1-0000-1000-8000-00805f9b34fb']});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();const svc=await server.getPrimaryService('0000ffe1-0000-1000-8000-00805f9b34fb');characteristic=await svc.getCharacteristic('0000ffe3-0000-1000-8000-00805f9b34fb');try{const notify=await svc.getCharacteristic('0000ffe2-0000-1000-8000-00805f9b34fb');await notify.startNotifications();notify.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength)))}catch(e){log('Connected, but sensor notifications are unavailable: '+e.message)}setConnection('Bluetooth · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}}
+async function connectCyberPiDiscovery(){
+ try{
+  device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['device_information','battery_service']});
+  device.addEventListener('gattserverdisconnected',setDisconnected);
+  $('connection').textContent='Connecting to '+(device.name||'CyberPi device')+'…';
+  server=await device.gatt.connect();
+  const services=await server.getPrimaryServices();
+  let writable=0,notifiable=0;
+  for(const svc of services){
+   log('CyberPi service: '+svc.uuid);
+   const chars=await svc.getCharacteristics();
+   for(const ch of chars){if(ch.properties.write||ch.properties.writeWithoutResponse)writable++;if(ch.properties.notify||ch.properties.indicate)notifiable++;}
+  }
+  setConnection('Bluetooth · '+robotProfiles[robotType].name+' / CyberPi');
+  log('CyberPi discovered: '+services.length+' service(s), '+writable+' writable and '+notifiable+' notify characteristic(s).');
+  log('Connected for device discovery only. A CyberPi command bridge is still needed for live drive and sensor control; no mCore commands were sent.');
+  $('stateTile').textContent='CyberPi ready';
+ }catch(e){log('CyberPi Bluetooth: '+e.message);$('connection').textContent='CyberPi not connected';}
+}
 $('imMaster').onclick=async()=>{try{
 if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Use Chrome or Edge over HTTPS.');
 log('Scanning for iM.Master / Mechanical Master. Turn the robot on and switch off its physical remote first.');
@@ -55,7 +92,7 @@ $('linkTile').textContent='iM.Master';
 log('Inspection complete: '+writable+' writable and '+notifiable+' notification characteristic(s). No movement commands sent.');
 if(!services.length)log('No permitted GATT services were exposed. The app may use a proprietary service UUID or Bluetooth mode not accessible to this browser.');
 }catch(e){log('iM.Master Bluetooth: '+e.message);$('connection').textContent='iM.Master not connected';}};
-async function connectUsb(){try{if(!('serial'in navigator))throw Error('Web Serial is unavailable. Use Chrome or Edge on desktop with USB cable.');port=await navigator.serial.requestPort();await port.open({baudRate:115200});writer=port.writable.getWriter();serialReader=port.readable.getReader();setConnection('USB · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));readSerial()}catch(e){log('USB: '+e.message)}}
+async function connectUsb(){try{if(!('serial'in navigator))throw Error('Web Serial is unavailable. Use Chrome or Edge on desktop with USB cable.');port=await navigator.serial.requestPort();await port.open({baudRate:115200});writer=port.writable.getWriter();serialReader=port.readable.getReader();setConnection('USB · mBot 1 / mCore');readSerial()}catch(e){log('USB: '+e.message)}}
 async function readSerial(){try{while(port&&port.readable){const {value,done}=await serialReader.read();if(done)break;if(value)parseIncoming(value)}}catch(e){log('Serial read stopped: '+e.message)}}
 function parseIncoming(bytes){rxBuffer.push(...bytes);if(rxBuffer.length>512)rxBuffer=rxBuffer.slice(-256);for(let i=0;i<rxBuffer.length-7;i++){if(rxBuffer[i]!==0xff||rxBuffer[i+1]!==0x55)continue;const type=rxBuffer[i+3];let value=null,used=0;if(type===2&&i+8<=rxBuffer.length){value=new DataView(new Uint8Array(rxBuffer.slice(i+4,i+8)).buffer).getFloat32(0,true);used=8}else if(type===3&&i+6<=rxBuffer.length){value=new DataView(new Uint8Array(rxBuffer.slice(i+4,i+6)).buffer).getInt16(0,true);used=6}else if(type===1&&i+5<=rxBuffer.length){value=rxBuffer[i+4];used=5}else continue;if(Number.isFinite(value)&&value>=0&&value<500)updateDistance(value);rxBuffer.splice(0,i+used);i=-1}}
 async function requestDistance(){// OWL mCore ultrasonic request: sensor device 1, port 3.
