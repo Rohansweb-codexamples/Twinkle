@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,alarmPlaying=false,lastDistance=null,seq=0,rxBuffer=[];
 const log=(s)=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+s+'\n'+$('log').textContent).slice(0,1800)};
 const setConnection=(kind)=>{connected=true;$('dot').classList.add('on');$('connection').textContent='Connected · '+kind;$('linkTile').textContent=kind;log('Connected via '+kind)};
-const setDisconnected=()=>{connected=false;robotType='mbot';writer=null;characteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
+const setDisconnected=()=>{connected=false;robotType='mbot1';writer=null;characteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
 // Makeblock mBot serial protocol: FF 55, payload length, index, action, device, data.
 function makeblockFrame(action,deviceId,data=[]){const payload=[seq++&255,action,deviceId,...data];return new Uint8Array([0xff,0x55,payload.length,...payload]);}
 const i16=v=>{const n=Math.max(-255,Math.min(255,Math.round(v)));return [n&255,(n>>8)&255]};
