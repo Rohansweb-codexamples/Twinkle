@@ -95,7 +95,26 @@ if(!services.length)log('No permitted GATT services were exposed. The app may us
 }catch(e){log('iM.Master Bluetooth: '+e.message);$('connection').textContent='iM.Master not connected';}};
 async function connectUsb(){try{if(!('serial'in navigator))throw Error('Web Serial is unavailable. Use Chrome or Edge on desktop with USB cable.');port=await navigator.serial.requestPort();await port.open({baudRate:115200});writer=port.writable.getWriter();serialReader=port.readable.getReader();setConnection('USB · mBot 1 / mCore');readSerial()}catch(e){log('USB: '+e.message)}}
 async function readSerial(){try{while(port&&port.readable){const {value,done}=await serialReader.read();if(done)break;if(value)parseIncoming(value)}}catch(e){log('Serial read stopped: '+e.message)}}
-function parseIncoming(bytes){rxBuffer.push(...bytes);if(rxBuffer.length>512)rxBuffer=rxBuffer.slice(-256);for(let i=0;i<rxBuffer.length-7;i++){if(rxBuffer[i]!==0xff||rxBuffer[i+1]!==0x55)continue;const type=rxBuffer[i+3];let value=null,used=0;if(type===2&&i+8<=rxBuffer.length){value=new DataView(new Uint8Array(rxBuffer.slice(i+4,i+8)).buffer).getFloat32(0,true);used=8}else if(type===3&&i+6<=rxBuffer.length){value=new DataView(new Uint8Array(rxBuffer.slice(i+4,i+6)).buffer).getInt16(0,true);used=6}else if(type===1&&i+5<=rxBuffer.length){value=rxBuffer[i+4];used=5}else continue;if(Number.isFinite(value)&&value>=0&&value<500)updateDistance(value);rxBuffer.splice(0,i+used);i=-1}}
+function parseIncoming(bytes){
+ rxBuffer.push(...bytes);
+ if(rxBuffer.length>512)rxBuffer=rxBuffer.slice(-256);
+ for(let i=0;i<rxBuffer.length-2;){
+  if(rxBuffer[i]!==0xff||rxBuffer[i+1]!==0x55){i++;continue}
+  if(i+3>rxBuffer.length)break;
+  const length=rxBuffer[i+2];
+  const total=length+5; // FF 55 LEN + payload + CR LF
+  if(length<2||length>32){i++;continue}
+  if(i+total>rxBuffer.length)break;
+  const type=rxBuffer[i+4],start=i+5;
+  let value=null;
+  if(type===2&&length>=6)value=new DataView(new Uint8Array(rxBuffer.slice(start,start+4)).buffer).getFloat32(0,true);
+  else if(type===3&&length>=4)value=new DataView(new Uint8Array(rxBuffer.slice(start,start+2)).buffer).getInt16(0,true);
+  else if(type===1&&length>=3)value=rxBuffer[start];
+  if(Number.isFinite(value)&&value>=0&&value<500)updateDistance(value);
+  rxBuffer.splice(0,i+total);
+  i=0;
+ }
+}
 async function requestDistance(){// mCore ultrasonic request: sensor device 1, port 3.
  if(requestPending||!connected||robotType!=='mbot1')return;
  requestPending=true;
