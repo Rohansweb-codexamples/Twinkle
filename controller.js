@@ -98,19 +98,21 @@ async function readSerial(){try{while(port&&port.readable){const {value,done}=aw
 function parseIncoming(bytes){
  rxBuffer.push(...bytes);
  if(rxBuffer.length>512)rxBuffer=rxBuffer.slice(-256);
- for(let i=0;i<rxBuffer.length-2;){
+ for(let i=0;i<rxBuffer.length-3;){
   if(rxBuffer[i]!==0xff||rxBuffer[i+1]!==0x55){i++;continue}
-  if(i+3>rxBuffer.length)break;
-  const length=rxBuffer[i+2];
-  const total=length+5; // FF 55 LEN + payload + CR LF
-  if(length<2||length>32){i++;continue}
+  // mCore replies: FF 55 index type data... 0D 0A (no length byte).
+  const type=rxBuffer[i+3],dataStart=i+4;
+  const dataBytes=type===2?4:type===3?2:type===1?1:0;
+  if(!dataBytes){i++;continue}
+  const total=4+dataBytes+2;
   if(i+total>rxBuffer.length)break;
-  const type=rxBuffer[i+4],start=i+5;
-  let value=null;
-  if(type===2&&length>=6)value=new DataView(new Uint8Array(rxBuffer.slice(start,start+4)).buffer).getFloat32(0,true);
-  else if(type===3&&length>=4)value=new DataView(new Uint8Array(rxBuffer.slice(start,start+2)).buffer).getInt16(0,true);
-  else if(type===1&&length>=3)value=rxBuffer[start];
-  if(Number.isFinite(value)&&value>=0&&value<500)updateDistance(value);
+  const end=i+total-2;
+  if(rxBuffer[end]!==0x0d||rxBuffer[end+1]!==0x0a){i++;continue}
+  let value;
+  if(type===2)value=new DataView(new Uint8Array(rxBuffer.slice(dataStart,dataStart+4)).buffer).getFloat32(0,true);
+  else if(type===3)value=new DataView(new Uint8Array(rxBuffer.slice(dataStart,dataStart+2)).buffer).getInt16(0,true);
+  else value=rxBuffer[dataStart];
+  if(Number.isFinite(value)&&value>=0&&value<=500)updateDistance(value);
   rxBuffer.splice(0,i+total);
   i=0;
  }
