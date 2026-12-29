@@ -1,5 +1,6 @@
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,alarmPlaying=false,lastDistance=null,seq=0,rxBuffer=[];
+const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,exploreRunId=0,alarmPlaying=false,lastDistance=null,distanceVersion=0,requestPending=false,seq=0,rxBuffer=[];
+if(window.matchMedia('(max-width: 620px) and (pointer: coarse)').matches)document.body.classList.add('phone-mode');
 const log=(s)=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+s+'\n'+$('log').textContent).slice(0,1800)};
 const setConnection=(kind)=>{connected=true;$('dot').classList.add('on');$('connection').textContent='Connected · '+kind;$('linkTile').textContent=kind;log('Connected via '+kind)};
 const setDisconnected=()=>{connected=false;robotType='mbot1';writer=null;characteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
@@ -41,7 +42,7 @@ $('confirmConnect').onclick=()=>{
 };
 
 $('stop').onclick=stopDrive
-$('speed').oninput=()=>$('speedValue').textContent=$('speed').value+'%';$('slow').onclick=()=>{$('speed').value=20;$('speedValue').textContent='20%'};$('normal').onclick=()=>{$('speed').value=35;$('speedValue').textContent='35%'};
+$('speed').value=100;$('speedValue').textContent='100%';$('speed').oninput=()=>$('speedValue').textContent=$('speed').value+'%';$('slow').onclick=()=>{$('speed').value=20;$('speedValue').textContent='20%'};$('normal').onclick=()=>{$('speed').value=100;$('speedValue').textContent='100%'};
 async function connectBluetooth(){try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');if(robotType!=='mbot1'){await connectCyberPiDiscovery();return;}device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000ffe1-0000-1000-8000-00805f9b34fb']});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();const svc=await server.getPrimaryService('0000ffe1-0000-1000-8000-00805f9b34fb');characteristic=await svc.getCharacteristic('0000ffe3-0000-1000-8000-00805f9b34fb');try{const notify=await svc.getCharacteristic('0000ffe2-0000-1000-8000-00805f9b34fb');await notify.startNotifications();notify.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength)))}catch(e){log('Connected, but sensor notifications are unavailable: '+e.message)}setConnection('Bluetooth · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}}
 async function connectCyberPiDiscovery(){
  try{
@@ -95,20 +96,70 @@ if(!services.length)log('No permitted GATT services were exposed. The app may us
 async function connectUsb(){try{if(!('serial'in navigator))throw Error('Web Serial is unavailable. Use Chrome or Edge on desktop with USB cable.');port=await navigator.serial.requestPort();await port.open({baudRate:115200});writer=port.writable.getWriter();serialReader=port.readable.getReader();setConnection('USB · mBot 1 / mCore');readSerial()}catch(e){log('USB: '+e.message)}}
 async function readSerial(){try{while(port&&port.readable){const {value,done}=await serialReader.read();if(done)break;if(value)parseIncoming(value)}}catch(e){log('Serial read stopped: '+e.message)}}
 function parseIncoming(bytes){rxBuffer.push(...bytes);if(rxBuffer.length>512)rxBuffer=rxBuffer.slice(-256);for(let i=0;i<rxBuffer.length-7;i++){if(rxBuffer[i]!==0xff||rxBuffer[i+1]!==0x55)continue;const type=rxBuffer[i+3];let value=null,used=0;if(type===2&&i+8<=rxBuffer.length){value=new DataView(new Uint8Array(rxBuffer.slice(i+4,i+8)).buffer).getFloat32(0,true);used=8}else if(type===3&&i+6<=rxBuffer.length){value=new DataView(new Uint8Array(rxBuffer.slice(i+4,i+6)).buffer).getInt16(0,true);used=6}else if(type===1&&i+5<=rxBuffer.length){value=rxBuffer[i+4];used=5}else continue;if(Number.isFinite(value)&&value>=0&&value<500)updateDistance(value);rxBuffer.splice(0,i+used);i=-1}}
-async function requestDistance(){// OWL mCore ultrasonic request: sensor device 1, port 3.
-try{await send(makeblockFrame(1,1,[3]))}catch(e){}}
-function updateDistance(cm){lastDistance=cm;$('distanceBadge').textContent=cm.toFixed(1)+' cm';$('distanceTile').textContent=cm.toFixed(1);$('sensorReading').textContent=cm.toFixed(1)+' cm';$('obstacleReading').textContent=cm<+$('threshold').value?'Close':'Clear';$('sensorState').textContent='LIVE SENSOR';const obs=$('obstacleMarker');const visible=cm<150;obs.setAttribute('opacity',visible?'1':'0');const y=260-Math.min(150,cm)/150*150;obs.setAttribute('transform','translate(0 '+(y-150)+')');$('objectState').textContent=visible?'OBJECT DETECTED AHEAD':'PATH CLEAR';$('objectState').style.color=visible?'#ff8292':'#9effe3';const alert=cm<+$('threshold').value;const visualOn=$('visualToggle').classList.contains('active');$('tracker').classList.toggle('danger',alert&&visualOn);document.querySelector('.sensors-card')?.classList.toggle('sensor-danger',alert&&visualOn);if($('visualToggle').classList.contains('active')&&alert){$('distanceBadge').style.color='#ff7183';$('distanceBadge').style.borderColor='#ff536b'}else{$('distanceBadge').style.color='';$('distanceBadge').style.borderColor=''}if(alert&&$('alarmToggle').classList.contains('active'))playAlarm();else if(!alert)silenceAlarm();$('alertReading').textContent=$('alarmToggle').classList.contains('active')?'Armed':'Off';}
+async function requestDistance(){// mCore ultrasonic request: sensor device 1, port 3.
+ if(requestPending||!connected||robotType!=='mbot1')return;
+ requestPending=true;
+ try{await send(makeblockFrame(1,1,[3]))}catch(e){log('Distance request failed: '+e.message)}
+ finally{requestPending=false}
+}
+async function readFreshDistance(timeout=900){
+ const before=distanceVersion;
+ await requestDistance();
+ const started=Date.now();
+ while(Date.now()-started<timeout){
+  if(distanceVersion>before&&lastDistance!==null)return lastDistance;
+  await new Promise(resolve=>setTimeout(resolve,40));
+ }
+ return null;
+}
+const wait=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
+function updateDistance(cm){lastDistance=cm;distanceVersion++;$('distanceBadge').textContent=cm.toFixed(1)+' cm';$('distanceTile').textContent=cm.toFixed(1);$('sensorReading').textContent=cm.toFixed(1)+' cm';$('obstacleReading').textContent=cm<+$('threshold').value?'Close':'Clear';$('sensorState').textContent='LIVE SENSOR';const obs=$('obstacleMarker');const visible=cm<150;obs.setAttribute('opacity',visible?'1':'0');const y=260-Math.min(150,cm)/150*150;obs.setAttribute('transform','translate(0 '+(y-150)+')');$('objectState').textContent=visible?'OBJECT DETECTED AHEAD':'PATH CLEAR';$('objectState').style.color=visible?'#ff8292':'#9effe3';const alert=cm<+$('threshold').value;const visualOn=$('visualToggle').classList.contains('active');$('tracker').classList.toggle('danger',alert&&visualOn);document.querySelector('.sensors-card')?.classList.toggle('sensor-danger',alert&&visualOn);if($('visualToggle').classList.contains('active')&&alert){$('distanceBadge').style.color='#ff7183';$('distanceBadge').style.borderColor='#ff536b'}else{$('distanceBadge').style.color='';$('distanceBadge').style.borderColor=''}if(alert&&$('alarmToggle').classList.contains('active'))playAlarm();else if(!alert)silenceAlarm();$('alertReading').textContent=$('alarmToggle').classList.contains('active')?'Armed':'Off';}
 function playAlarm(){if(alarmPlaying)return;alarmPlaying=true;$('alarmTile').textContent='Alert';$('alarmAudio').currentTime=0;$('alarmAudio').play().catch(e=>log('Alarm audio unavailable: '+e.message))}
 function silenceAlarm(){alarmPlaying=false;$('alarmTile').textContent='Off';$('alarmAudio').pause();$('alarmAudio').currentTime=0}
 $('alarmToggle').onclick=()=>{$('alarmToggle').classList.toggle('active');$('alertReading').textContent=$('alarmToggle').classList.contains('active')?'Armed':'Off';if(!$('alarmToggle').classList.contains('active'))silenceAlarm()};
 $('visualToggle').onclick=()=> $('visualToggle').classList.toggle('active');
 $('threshold').oninput=()=>{$('thresholdValue').textContent=$('threshold').value+' cm';if(lastDistance!==null)updateDistance(lastDistance)};
 $('testAlarm').onclick=()=>{alarmPlaying=false;playAlarm()};$('silence').onclick=silenceAlarm;
-$('explore').onclick=()=>{if(!connected){log('Connect before starting explore mode');return}if(exploreTimer)return;$('exploreState').textContent='EXPLORING';$('modePill').textContent='EXPLORE MODE';log('Explore mode started');let turn=false;exploreTimer=setInterval(async()=>{await requestDistance();if(lastDistance!==null&&lastDistance<25){await motor(-90,-90);setTimeout(()=>motor(-90,90),450);turn=!turn}else{const s=Math.round(+$('speed').value*2.55);await motor(-s,s)}},350)};
-function stopExplore(){if(exploreTimer){clearInterval(exploreTimer);exploreTimer=null}if(connected)motor(0,0);$('exploreState').textContent='INACTIVE';$('modePill').textContent='MANUAL MODE'}
+$('explore').onclick=async()=>{
+ if(!connected){log('Connect before starting explore mode');return}
+ if(robotType!=='mbot1'){log('Explore mode currently requires the mBot 1 ultrasonic sensor profile.');$('exploreState').textContent='UNSUPPORTED ROBOT';return}
+ if(exploreTimer)return;
+ const run=++exploreRunId;let turnRight=false;
+ $('exploreState').textContent='CHECKING SENSOR';$('modePill').textContent='EXPLORE MODE';log('Explore started · waiting for a fresh ultrasonic reading');
+ const active=()=>run===exploreRunId&&connected;
+ exploreTimer=true;
+ while(active()){
+  await motor(0,0);
+  const cm=await readFreshDistance(1100);
+  if(!active())break;
+  if(cm===null){
+   await motor(0,0);$('exploreState').textContent='SENSOR TIMEOUT';
+   $('modePill').textContent='STOPPED';log('Explore stopped safely: no fresh ultrasonic reading received.');
+   exploreTimer=null;return;
+  }
+  if(cm<=28){
+   $('exploreState').textContent='OBSTACLE · TURNING';log('Obstacle at '+cm.toFixed(1)+' cm · reversing and turning');
+   await motor(115, -115);await wait(320);if(!active())break;
+   await motor(turnRight?-150:150,turnRight?150:-150);await wait(520);turnRight=!turnRight;
+  }else{
+   $('exploreState').textContent='PATH CLEAR · MOVING';
+   const power=Math.round(+$('speed').value*2.55);
+   await motor(-power,power);await wait(260);
+  }
+  if(!active())break;
+  await motor(0,0);await wait(90);
+ }
+ await motor(0,0);exploreTimer=null;
+};
+function stopExplore(){
+ exploreRunId++;exploreTimer=null;
+ if(connected)motor(0,0);
+ $('exploreState').textContent='INACTIVE';$('modePill').textContent='MANUAL MODE';
+}
 $('exploreStop').onclick=stopExplore;
+$('stop').onclick=()=>{stopExplore();stopDrive()};
 $('setLight').onclick=async()=>{const c=$('lightColor').value;const rgb=[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];try{await send(makeblockFrame(2,8,[0,0,...rgb]));log('LED colour command sent')}catch(e){log('LED: '+e.message)}};
 $('lightsOff').onclick=async()=>{try{await send(makeblockFrame(2,8,[0,0,0,0,0]));log('Lights off command sent')}catch(e){log(e.message)}};
 const notes={C:262,E:330,G:392,A:440,high:880};document.querySelectorAll('[data-tone]').forEach(b=>b.onclick=async()=>{const n=b.dataset.tone;if(n==='stop'){try{await send(makeblockFrame(2,34,[0,0]))}catch(e){}return}try{const hz=notes[n];await send(makeblockFrame(2,34,[hz&255,hz>>8,0xe8,0x03]));log('Buzzer tone '+n)}catch(e){log('Buzzer: '+e.message)}});
-setInterval(()=>{if(connected)requestDistance()},250);window.addEventListener('blur',()=>stopDrive());window.addEventListener('pagehide',()=>{stopDrive();silenceAlarm()});
+setInterval(()=>{if(connected)requestDistance()},350);window.addEventListener('blur',()=>stopDrive());window.addEventListener('pagehide',()=>{stopDrive();silenceAlarm()});
 })();
