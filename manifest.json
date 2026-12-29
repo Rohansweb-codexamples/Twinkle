@@ -1,0 +1,19 @@
+{
+  "name": "Twinkle mBot Control",
+  "short_name": "Twinkle",
+  "description": "A browser-based mBot robot controller.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#11131c",
+  "theme_color": "#f47721",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
