@@ -1,11 +1,11 @@
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,notifyCharacteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,exploreRunId=0,alarmPlaying=false,lastDistance=null,distanceVersion=0,requestPending=false,seq=0,rxBuffer=[];
+const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,notifyCharacteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,exploreRunId=0,alarmPlaying=false,lastDistance=null,distanceVersion=0,requestPending=false,seq=0,sensorRequestId=0,rxBuffer=[];
 if(window.matchMedia('(max-width: 620px) and (pointer: coarse)').matches)document.body.classList.add('phone-mode');
 const log=(s)=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+s+'\n'+$('log').textContent).slice(0,1800)};
 const setConnection=(kind)=>{connected=true;$('dot').classList.add('on');$('connection').textContent='Connected · '+kind;$('linkTile').textContent=kind;log('Connected via '+kind)};
 const setDisconnected=()=>{connected=false;robotType='mbot1';writer=null;characteristic=null;notifyCharacteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
 // Makeblock mBot serial protocol: FF 55, payload length, index, action, device, data.
-function makeblockFrame(action,deviceId,data=[]){const payload=[seq++&255,action,deviceId,...data];return new Uint8Array([0xff,0x55,payload.length,...payload]);}
+function makeblockFrame(action,deviceId,data=[],messageId=null){const id=messageId===null?(seq++&255):(messageId&255);const payload=[id,action,deviceId,...data];return new Uint8Array([0xff,0x55,payload.length,...payload]);}
 const i16=v=>{const n=Math.max(-255,Math.min(255,Math.round(v)));return [n&255,(n>>8)&255]};
 async function send(bytes){if(!connected)throw Error('Connect to a robot first');if(robotType!=='mbot1')throw Error('The '+(robotType==='mbot2'?'mBot 2':'mBot NEO')+' CyberPi profile is selected. CyberPi command-bridge support is required before movement commands can be sent safely.');if(writer)await writer.write(bytes);else if(characteristic){await characteristic.writeValue(bytes)}else throw Error('No writable connection')}
 async function motor(left,right){try{await send(makeblockFrame(2,10,[9,...i16(left)]));await send(makeblockFrame(2,10,[10,...i16(right)]))}catch(e){log('Motor command: '+e.message)}}
@@ -43,7 +43,7 @@ $('confirmConnect').onclick=()=>{
 
 $('stop').onclick=stopDrive
 $('speed').value=100;$('speedValue').textContent='100%';$('speed').oninput=()=>$('speedValue').textContent=$('speed').value+'%';$('slow').onclick=()=>{$('speed').value=20;$('speedValue').textContent='20%'};$('normal').onclick=()=>{$('speed').value=100;$('speedValue').textContent='100%'};
-async function connectBluetooth(){try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');if(robotType!=='mbot1'){await connectCyberPiDiscovery();return;}device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000ffe1-0000-1000-8000-00805f9b34fb']});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();const svc=await server.getPrimaryService('0000ffe1-0000-1000-8000-00805f9b34fb');characteristic=await svc.getCharacteristic('0000ffe3-0000-1000-8000-00805f9b34fb');try{const notify=await svc.getCharacteristic('0000ffe2-0000-1000-8000-00805f9b34fb');await notify.startNotifications();notifyCharacteristic=notify;notify.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength)))}catch(e){log('Connected, but sensor notifications are unavailable: '+e.message)}setConnection('Bluetooth · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}}
+async function connectBluetooth(){try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');if(robotType!=='mbot1'){await connectCyberPiDiscovery();return;}device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000ffe1-0000-1000-8000-00805f9b34fb']});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();const svc=await server.getPrimaryService('0000ffe1-0000-1000-8000-00805f9b34fb');characteristic=await svc.getCharacteristic('0000ffe3-0000-1000-8000-00805f9b34fb');try{const notify=await svc.getCharacteristic('0000ffe2-0000-1000-8000-00805f9b34fb');await notify.startNotifications();notifyCharacteristic=notify;// BLE sensor replies are handled by the request-ID matcher below; do not feed BLE packets into the USB stream parser.}catch(e){log('Connected, but sensor notifications are unavailable: '+e.message)}setConnection('Bluetooth · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}}
 async function connectCyberPiDiscovery(){
  try{
   device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['device_information','battery_service']});
@@ -122,7 +122,7 @@ async function requestDistance(){// Match OWL's proven one-shot mCore read: requ
  requestPending=true;
  try{
   if(notifyCharacteristic){
-   const id=seq&255;
+   const id=sensorRequestId++&255;
    const value=await new Promise(async resolve=>{
     let done=false;
     const finish=v=>{if(done)return;done=true;clearTimeout(timeout);notifyCharacteristic.removeEventListener('characteristicvaluechanged',handler);resolve(v)};
@@ -137,7 +137,7 @@ async function requestDistance(){// Match OWL's proven one-shot mCore read: requ
      }
     };
     notifyCharacteristic.addEventListener('characteristicvaluechanged',handler);
-    try{await send(makeblockFrame(1,1,[3]))}catch(e){finish(null);log('Distance request failed: '+e.message)}
+    try{await send(makeblockFrame(1,1,[3],id))}catch(e){finish(null);log('Distance request failed: '+e.message)}
    });
    if(value!==null)updateDistance(value);
   }else{
