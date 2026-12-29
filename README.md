@@ -1,6 +1,15 @@
 # Twinkle mBot Control
 
-A standalone, responsive browser controller for Makeblock mBot. Open `index.html` from a secure HTTPS website (or localhost) in Chrome/Edge.
+A standalone, responsive browser controller for Makeblock mBot. Open `index.html` from a secure HTTPS website (or localhost) in Chrome/Edge. No build step or framework is required.
+
+## Project files
+
+- `index.html` — app structure and page metadata.
+- `app.css` — all layout, responsive styling, colours and animations.
+- `app.js` — Bluetooth/USB connections, driving, sensors, explore mode, alarms, lights and buzzer logic.
+- `favicon.svg` — Twinkle star icon used by the browser tab.
+- `manifest.json` — web-app name, colours and standalone install settings.
+- `README.md` — setup and compatibility notes.
 
 ## Features
 - Web Bluetooth device chooser and BLE GATT connection attempt.
