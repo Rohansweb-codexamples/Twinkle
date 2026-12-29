@@ -20,7 +20,7 @@ $('usb').onclick=()=>openRobotSetup('usb');
 $('closeSetup').onclick=closeRobotSetup;
 $('cancelSetup').onclick=closeRobotSetup;
 $('robotTypeSelect').onchange=()=>{const t=$('robotTypeSelect').value;$('robotProfileNote').textContent=t==='ai-bot'?'Uses the mBot-compatible command profile. Choose this only if your AI bot uses the same motor and sensor protocol.':t==='im-master'?'Bluetooth discovery only. Movement commands remain disabled until its protocol is confirmed.':'Uses the Makeblock mBot motor and sensor command profile.';};
-$('confirmConnect').onclick=()=>{robotType=$('robotTypeSelect').value;robotName=$('robotName').value.trim()||'My Robot';closeRobotSetup();log('Selected '+robotName+' · '+robotType);if(robotType==='im-master'){$('imMaster').click();}else if(connectTransport==='usb'){connectUsb();}else{connectBluetooth();}};
+$('confirmConnect').onclick=()=>{robotType=$('robotTypeSelect').value;robotName=$('robotName').value.trim()||'My Robot';closeRobotSetup();log('Selected '+robotName+' · '+robotType);if(robotType==='im-master'){if(connectTransport==='usb'){log('iM.Master currently supports Bluetooth discovery only.');return;}$('imMaster').click();}else if(connectTransport==='usb'){connectUsb();}else{connectBluetooth();}};
 
 $('stop').onclick=stopDrive
 $('speed').oninput=()=>$('speedValue').textContent=$('speed').value+'%';$('slow').onclick=()=>{$('speed').value=20;$('speedValue').textContent='20%'};$('normal').onclick=()=>{$('speed').value=35;$('speedValue').textContent='35%'};
