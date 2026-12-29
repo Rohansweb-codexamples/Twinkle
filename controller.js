@@ -151,7 +151,7 @@ $('explore').onclick=async()=>{
    await motor(explorePower,-explorePower);await wait(380);
    if(!active())break;
    // Pivot on the spot. Reverse the turn direction on each avoidance.
-   const pivot=turnRight?150:-150;
+   const pivot=turnRight?-150:150;
    await motor(pivot,pivot);await wait(620);turnRight=!turnRight;
    if(!active())break;
    await motor(-explorePower,explorePower);
