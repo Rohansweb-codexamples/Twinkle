@@ -10,7 +10,7 @@ const i16=v=>{const n=Math.max(-255,Math.min(255,Math.round(v)));return [n&255,(
 async function send(bytes){if(!connected)throw Error('Connect to a robot first');if(robotType!=='mbot1')throw Error('The '+(robotType==='mbot2'?'mBot 2':'mBot NEO')+' CyberPi profile is selected. CyberPi command-bridge support is required before movement commands can be sent safely.');if(writer)await writer.write(bytes);else if(characteristic){await characteristic.writeValue(bytes)}else throw Error('No writable connection')}
 async function motor(left,right){try{await send(makeblockFrame(2,10,[9,...i16(left)]));await send(makeblockFrame(2,10,[10,...i16(right)]))}catch(e){log('Motor command: '+e.message)}}
 function stopDrive(){if(driveTimer){clearInterval(driveTimer);driveTimer=null}if(connected)motor(0,0).catch(()=>{});$('stateTile').textContent='Idle'}
-function drive(direction){if(!connected){log('Connect before driving');return}if(driveTimer)clearInterval(driveTimer);const s=Math.round(+$('speed').value*2.55);let l=0,r=0;if(direction==='forward'){l=-s;r=s}if(direction==='backward'){l=s;r=-s}if(direction==='left'){l=-s;r=-s}if(direction==='right'){l=s;r=s}motor(l,r);$('stateTile').textContent=direction;driveTimer=setInterval(()=>motor(l,r),180)}
+function drive(direction){if(!connected){log('Connect before driving');return}if(driveTimer)clearInterval(driveTimer);const s=Math.round(+$('speed').value*2.55);let l=0,r=0;if(direction==='forward'){l=-s;r=s}if(direction==='backward'){l=s;r=-s}if(direction==='left'){l=s;r=s}if(direction==='right'){l=-s;r=-s}motor(l,r);$('stateTile').textContent=direction;driveTimer=setInterval(()=>motor(l,r),180)}
 document.querySelectorAll('[data-move]').forEach(b=>{b.addEventListener('pointerdown',e=>{e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(_){}drive(b.dataset.move)});const release=e=>{e.preventDefault();stopDrive()};['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,release));b.addEventListener('contextmenu',e=>e.preventDefault())});
 
 const setup=$('robotSetup');
@@ -124,38 +124,45 @@ $('explore').onclick=async()=>{
  if(!connected){log('Connect before starting explore mode');return}
  if(robotType!=='mbot1'){log('Explore mode currently requires the mBot 1 ultrasonic sensor profile.');$('exploreState').textContent='UNSUPPORTED ROBOT';return}
  if(exploreTimer)return;
- const run=++exploreRunId;let turnRight=false;
- $('exploreState').textContent='CHECKING SENSOR';$('modePill').textContent='EXPLORE MODE';log('Explore started · waiting for a fresh ultrasonic reading');
+ const run=++exploreRunId;let turnRight=false,lastSeenVersion=distanceVersion,clearCount=0;
  const active=()=>run===exploreRunId&&connected;
+ const explorePower=Math.round(55*2.55);
+ $('exploreState').textContent='SCANNING AHEAD';$('modePill').textContent='EXPLORE MODE';
+ log('Explore started · continuous forward drive with live obstacle checks');
  exploreTimer=true;
+ // Start a continuous cruise. Do not brake between ordinary sensor readings.
+ await motor(-explorePower,explorePower);
  while(active()){
-  await motor(0,0);
-  const cm=await readFreshDistance(1100);
+  const started=Date.now();
+  while(active()&&distanceVersion===lastSeenVersion&&Date.now()-started<850)await wait(35);
   if(!active())break;
-  if(cm===null){
-   await motor(0,0);$('exploreState').textContent='SENSOR TIMEOUT';
-   $('modePill').textContent='STOPPED';log('Explore stopped safely: no fresh ultrasonic reading received.');
-   exploreTimer=null;return;
+  if(distanceVersion===lastSeenVersion){
+   await motor(0,0);$('exploreState').textContent='SENSOR LOST';$('modePill').textContent='STOPPED';
+   log('Explore stopped: ultrasonic sensor stopped returning fresh readings.');exploreTimer=null;return;
   }
-  if(cm<=28){
-   $('exploreState').textContent='OBSTACLE · TURNING';log('Obstacle at '+cm.toFixed(1)+' cm · reversing and turning');
-   await motor(115, -115);await wait(320);if(!active())break;
-   await motor(turnRight?-150:150,turnRight?150:-150);await wait(520);turnRight=!turnRight;
+  lastSeenVersion=distanceVersion;
+  const cm=lastDistance;
+  if(cm===null||!Number.isFinite(cm))continue;
+  if(cm<=40){
+   clearCount=0;
+   await motor(0,0);
+   $('exploreState').textContent='OBSTACLE · AVOIDING';
+   log('Obstacle detected at '+cm.toFixed(1)+' cm · stopping, reversing and turning');
+   await motor(explorePower,-explorePower);await wait(380);
+   if(!active())break;
+   // Pivot on the spot. Reverse the turn direction on each avoidance.
+   const pivot=turnRight?150:-150;
+   await motor(pivot,pivot);await wait(620);turnRight=!turnRight;
+   if(!active())break;
+   await motor(-explorePower,explorePower);
+   $('exploreState').textContent='MOVING FORWARD';
   }else{
-   $('exploreState').textContent='PATH CLEAR · MOVING';
-   const power=Math.round(+$('speed').value*2.55);
-   await motor(-power,power);await wait(260);
+   clearCount++;
+   if(clearCount===1)$('exploreState').textContent='PATH CLEAR · CRUISING';
   }
-  if(!active())break;
-  await motor(0,0);await wait(90);
  }
  await motor(0,0);exploreTimer=null;
 };
-function stopExplore(){
- exploreRunId++;exploreTimer=null;
- if(connected)motor(0,0);
- $('exploreState').textContent='INACTIVE';$('modePill').textContent='MANUAL MODE';
-}
 $('exploreStop').onclick=stopExplore;
 $('stop').onclick=()=>{stopExplore();stopDrive()};
 $('setLight').onclick=async()=>{const c=$('lightColor').value;const rgb=[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];try{await send(makeblockFrame(2,8,[0,0,...rgb]));log('LED colour command sent')}catch(e){log('LED: '+e.message)}};
