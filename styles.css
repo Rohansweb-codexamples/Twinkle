@@ -244,3 +244,10 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
  body.phone-mode #exploreState{font-size:10px}
  body.phone-mode .foot{display:none}
 }
+
+
+/* Show the actual Twinkle robot at the radar origin */
+.tracker{position:relative}
+.tracker .robot{display:none}
+.tracker-robot-image{position:absolute;z-index:3;left:50%;bottom:3px;transform:translateX(-50%);width:clamp(76px,18%,118px);height:76px;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 5px 9px #ff9b4566);pointer-events:none}
+@media(max-width:900px){.tracker-robot-image{width:clamp(76px,22%,112px);height:72px;bottom:2px}}
