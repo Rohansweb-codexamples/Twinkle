@@ -36,6 +36,8 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .drive button:hover{border-color:#ffab65aa}
 .drive button.stop{background:linear-gradient(145deg,#ff6c79,#d83e63);border:0;color:#fff;font-size:13px;font-weight:900;letter-spacing:1.2px;box-shadow:0 8px 22px #e64b6a40,inset 0 1px #ffffff70}
 .drive button.empty{visibility:hidden;pointer-events:none}
+.drive span.empty{visibility:hidden;pointer-events:none}
+.drivehint{color:var(--muted);font-size:12px;text-align:center;margin:14px 0 0}
 .speed{display:flex;align-items:center;gap:14px;margin-top:15px;padding:13px 15px;border-radius:17px;background:#0e1420a8;border:1px solid #ffffff0e}
 .speed label{font-size:10px;font-weight:800;color:#aeb8cb;letter-spacing:1.1px;white-space:nowrap}
 .speed input{width:100%;accent-color:var(--orange);cursor:pointer}
