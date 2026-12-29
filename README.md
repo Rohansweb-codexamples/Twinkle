@@ -6,7 +6,7 @@ A standalone, responsive browser controller for Makeblock mBot. Open `index.html
 
 - `index.html` — app structure and page metadata.
 - `app.css` — all layout, responsive styling, colours and animations.
-- `app.js` — Bluetooth/USB connections, driving, sensors, explore mode, alarms, lights and buzzer logic. Includes an iM.Master Bluetooth discovery/diagnostics mode; movement commands are intentionally blocked until its protocol is identified.
+- `app.js` — Bluetooth/USB connections, Makeblock serial motor frames, sensor parsing, explore mode, alarms, lights and buzzer logic. Includes an iM.Master Bluetooth discovery/diagnostics mode; movement commands are intentionally blocked until its protocol is identified.
 - `favicon.svg` — Twinkle star icon used by the browser tab.
 - `manifest.json` — web-app name, colours and standalone install settings.
 - `README.md` — setup and compatibility notes.
@@ -34,3 +34,8 @@ No Owl controller code or dependencies are included.
 Use **Connect iM.Master** to scan for the powered-on robot. Turn off the included physical remote first, because it may take control of the robot and prevent the app from pairing. Twinkle will connect over Web Bluetooth where the browser and robot permit it, list accessible Bluetooth services and characteristics, and log incoming notification data. It does not send mBot motor commands to an iM.Master device.
 
 The iM.Master app is documented as using Bluetooth, but the exact command protocol and service UUIDs have not yet been confirmed. If the browser reports no accessible services, further protocol identification is needed before safe movement controls can be implemented. Use Chrome or Edge on a supported device over HTTPS.
+
+
+## Protocol status
+
+The mBot serial command framing and motor/sensor request layout are based on Makeblock's published mBot firmware source. This is not a claim that every Bluetooth adapter or firmware version is compatible; test with the robot raised or in a clear area at low speed. iM.Master remains Bluetooth discovery/inspection only until its own protocol is identified.
