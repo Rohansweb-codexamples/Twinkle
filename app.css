@@ -110,3 +110,79 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
  .dashboard>.panel{grid-column:1;grid-row:auto}
  .tracker-card .tracker{min-height:250px}
 }
+
+/* Compact, no-scroll desktop dashboard with the live tracker in the centre */
+@media(min-width:901px){
+ html,body{height:100%;min-height:0;overflow:hidden}
+ .shell{height:100dvh;min-height:0;width:100%;max-width:1680px;padding:10px 16px 12px;display:flex;flex-direction:column;gap:10px}
+ .top{flex:none;margin:0;padding:9px 14px;min-height:66px;border-radius:19px}
+ .logo{width:43px;height:43px;border-radius:15px}
+ .logo svg{width:27px}
+ .brand h1{font-size:20px}
+ .brand p{font-size:10px;margin-top:2px}
+ .connects{gap:7px}
+ .connects button{min-height:38px;padding:8px 12px;font-size:12px}
+ .status{padding:8px 11px}
+ .dashboard{flex:1;min-height:0;grid-template-columns:minmax(190px,.9fr) minmax(340px,1.45fr) minmax(210px,1fr) minmax(210px,1fr);grid-template-rows:minmax(0,1.25fr) minmax(0,.8fr);gap:10px}
+ .dashboard>.panel{padding:13px;border-radius:19px;min-height:0}
+ .dashboard>.control-card{grid-column:1;grid-row:1}
+ .dashboard>.tracker-card{grid-column:2;grid-row:1}
+ .dashboard>.status-card{grid-column:3;grid-row:1}
+ .dashboard>.sensors-card{grid-column:4;grid-row:1}
+ .dashboard>.explore-card{grid-column:1;grid-row:2}
+ .dashboard>.lights-card{grid-column:2;grid-row:2}
+ .dashboard>.music-card{grid-column:3;grid-row:2}
+ .dashboard>.activity-card{grid-column:4;grid-row:2}
+ .panel h2{font-size:15px}
+ .sub{font-size:10px;margin-bottom:8px}
+ .hero{margin-bottom:8px}
+ .pill{font-size:8px;padding:6px 8px}
+ .drive{gap:7px;margin:8px auto 9px;max-width:280px}
+ .drive button{height:clamp(48px,8vh,68px);border-radius:17px;font-size:23px}
+ .drivehint{font-size:9px;margin:6px 0 0}
+ .speed{margin-top:8px;padding:8px 10px;gap:8px}
+ .speed label{font-size:8px}
+ .actions{gap:6px}
+ .actions button{font-size:10px;min-height:34px;padding:7px 9px}
+ .control-card .warning,.explore-card .warning{font-size:9px;padding:7px 9px;margin-top:8px}
+ .control-card .warning{line-height:1.35}
+ .tracker-card{display:flex;flex-direction:column}
+ .tracker-card .tracker{flex:1;min-height:0}
+ .tracker svg{height:100%;min-height:190px;max-height:310px}
+ .tracker-readout{position:absolute;z-index:2;right:12px;top:35px;display:flex;align-items:flex-end;flex-direction:column;gap:5px}
+ .distance-badge{position:static;font-size:19px;padding:7px 11px}
+ .object-state{font-size:9px;font-weight:900;letter-spacing:1px;color:#9effe3}
+ .sensorbar{font-size:9px;padding-top:7px;gap:6px}
+ .tiles{gap:7px}
+ .tile{padding:10px;border-radius:14px}
+ .tile .big{font-size:21px}
+ .tile small{font-size:9px}
+ .switchrow{padding:9px 0}
+ .switchrow b{font-size:11px}
+ .switchrow small{font-size:9px}
+ .sensors-card .speed{margin-top:8px}
+ .sensors-card .warning{font-size:9px;padding:7px 9px;margin-top:7px}
+ .lights-card,.music-card,.activity-card,.explore-card{display:flex;flex-direction:column;justify-content:center}
+ .musicgrid{gap:6px}
+ .musicgrid button{min-height:36px;padding:7px 5px;font-size:10px}
+ .lightrow{gap:6px}
+ .lightrow button{min-height:35px;padding:7px 9px;font-size:10px}
+ .lightrow input[type=color]{height:35px;width:40px}
+ .activity-card .log{max-height:none;flex:1;min-height:0;font-size:9px;padding:8px}
+ .foot{flex:none;margin:0;font-size:8px}
+}
+@media(max-width:900px){
+ .tracker-readout{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px}
+ .object-state{font-size:9px;font-weight:900;letter-spacing:1px;color:#9effe3}
+ .distance-badge{position:static;font-size:16px}
+}
+@media(max-height:700px) and (min-width:901px){
+ .shell{padding-top:7px;padding-bottom:7px;gap:7px}
+ .dashboard{gap:7px}
+ .dashboard>.panel{padding:10px}
+ .drive button{height:46px}
+ .control-card .warning{display:none}
+ .sensors-card .warning{display:none}
+ .tracker svg{min-height:150px}
+ .foot{display:none}
+}
