@@ -1,17 +1,47 @@
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,driveTimer=null,exploreTimer=null,alarmPlaying=false,lastDistance=null,seq=0,rxBuffer=[];
+const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,robotType='mbot',driveTimer=null,exploreTimer=null,alarmPlaying=false,lastDistance=null,seq=0,rxBuffer=[];
 const log=(s)=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+s+'\n'+$('log').textContent).slice(0,1800)};
 const setConnection=(kind)=>{connected=true;$('dot').classList.add('on');$('connection').textContent='Connected · '+kind;$('linkTile').textContent=kind;log('Connected via '+kind)};
-const setDisconnected=()=>{connected=false;writer=null;characteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
+const setDisconnected=()=>{connected=false;robotType='mbot';writer=null;characteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
 function checksumFrame(action,deviceId,portId,slot,data=[]){const payload=[seq++&255,action,deviceId,portId,slot,...data];return new Uint8Array([0xff,0x55,payload.length,...payload]);}
-async function send(bytes){if(!connected)throw Error('Connect to your mBot first');if(writer)await writer.write(bytes);else if(characteristic){await characteristic.writeValue(bytes)}else throw Error('No writable connection')}
+async function send(bytes){if(!connected)throw Error('Connect to a robot first');if(robotType!=='mbot')throw Error('This robot is connected for Bluetooth inspection only. Its command protocol has not been identified yet.');if(writer)await writer.write(bytes);else if(characteristic){await characteristic.writeValue(bytes)}else throw Error('No writable connection')}
 async function motor(left,right){const clamp=v=>Math.max(-255,Math.min(255,Math.round(v)));try{await send(checksumFrame(2,10,0,0,[clamp(left)&255,(clamp(left)>>8)&255]));await send(checksumFrame(2,10,1,0,[clamp(right)&255,(clamp(right)>>8)&255]))}catch(e){log('Motor command: '+e.message)}}
 function stopDrive(){if(driveTimer){clearInterval(driveTimer);driveTimer=null}if(connected)motor(0,0).catch(()=>{});$('stateTile').textContent='Idle'}
 function drive(direction){if(!connected){log('Connect before driving');return}if(driveTimer)clearInterval(driveTimer);const s=+$('speed').value;let l=0,r=0;if(direction==='forward')l=r=s;if(direction==='backward')l=r=-s;if(direction==='left'){l=-s;r=s}if(direction==='right'){l=s;r=-s}motor(l,r);$('stateTile').textContent=direction;driveTimer=setInterval(()=>motor(l,r),180)}
 document.querySelectorAll('[data-drive]').forEach(b=>{const start=e=>{e.preventDefault();drive(b.dataset.drive)};b.addEventListener('pointerdown',start);['pointerup','pointerleave','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,e=>{e.preventDefault();stopDrive()}));b.addEventListener('contextmenu',e=>e.preventDefault())});
 $('stop').onclick=stopDrive;
 $('speed').oninput=()=>$('speedValue').textContent=$('speed').value;
-$('bluetooth').onclick=async()=>{try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'mBot'},{namePrefix:'Makeblock'},{namePrefix:'Makeblock_LE'}],optionalServices:[0xffe0,0xffe1,0xffc0,0xffc1]});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();let services=await server.getPrimaryServices();let found=null;for(const svc of services){const chars=await svc.getCharacteristics();for(const ch of chars){if(ch.properties.write||ch.properties.writeWithoutResponse){found=ch;break}}if(found)break}if(!found)throw Error('Connected, but no writable BLE characteristic was found. Your mBot Bluetooth module may use Bluetooth Classic, which browsers cannot access.');characteristic=found;if(found.properties.notify||found.properties.indicate){await found.startNotifications();found.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer)))}setConnection('Bluetooth');}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}};
+$('bluetooth').onclick=async()=>{try{robotType='mbot';if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'mBot'},{namePrefix:'Makeblock'},{namePrefix:'Makeblock_LE'}],optionalServices:[0xffe0,0xffe1,0xffc0,0xffc1]});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();let services=await server.getPrimaryServices();let found=null;for(const svc of services){const chars=await svc.getCharacteristics();for(const ch of chars){if(ch.properties.write||ch.properties.writeWithoutResponse){found=ch;break}}if(found)break}if(!found)throw Error('Connected, but no writable BLE characteristic was found. Your mBot Bluetooth module may use Bluetooth Classic, which browsers cannot access.');characteristic=found;if(found.properties.notify||found.properties.indicate){await found.startNotifications();found.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer)))}setConnection('Bluetooth');}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}};
+$('imMaster').onclick=async()=>{try{
+if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Use Chrome or Edge over HTTPS.');
+log('Scanning for iM.Master / Mechanical Master. Turn the robot on and switch off its physical remote first.');
+device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xffe0,0xffe1,0xffc0,0xffc1,'battery_service','device_information']});
+device.addEventListener('gattserverdisconnected',setDisconnected);
+$('connection').textContent='Connecting to '+(device.name||'Bluetooth device')+'…';
+server=await device.gatt.connect();
+robotType='im-master-unknown';
+const services=await server.getPrimaryServices();
+log('Bluetooth connected to '+(device.name||'unnamed device')+'. '+services.length+' accessible service(s) found.');
+let writable=0,notifiable=0;
+for(const svc of services){
+log('Service: '+svc.uuid);
+const chars=await svc.getCharacteristics();
+for(const ch of chars){
+const p=ch.properties;
+if(p.write||p.writeWithoutResponse)writable++;
+if(p.notify||p.indicate){
+notifiable++;
+try{await ch.startNotifications();ch.addEventListener('characteristicvaluechanged',e=>{const bytes=Array.from(new Uint8Array(e.target.value.buffer)).map(v=>v.toString(16).padStart(2,'0')).join(' ');log('BLE data from '+ch.uuid+': '+bytes)})}catch(e){log('Could not enable notifications on '+ch.uuid+': '+e.message)}
+}
+log('  Characteristic '+ch.uuid+' · '+(p.read?'read ':'')+(p.write?'write ':'')+(p.writeWithoutResponse?'write-no-response ':'')+(p.notify?'notify ':'')+(p.indicate?'indicate':''));
+}
+}
+setConnection('iM.Master Bluetooth');
+$('connection').textContent='Connected · '+(device.name||'iM.Master device')+' (inspection)';
+$('linkTile').textContent='iM.Master';
+log('Inspection complete: '+writable+' writable and '+notifiable+' notification characteristic(s). No movement commands sent.');
+if(!services.length)log('No permitted GATT services were exposed. The app may use a proprietary service UUID or Bluetooth mode not accessible to this browser.');
+}catch(e){log('iM.Master Bluetooth: '+e.message);$('connection').textContent='iM.Master not connected';}};
 $('usb').onclick=async()=>{try{if(!('serial'in navigator))throw Error('Web Serial is unavailable. Use Chrome or Edge on desktop with USB cable.');port=await navigator.serial.requestPort();await port.open({baudRate:115200});writer=port.writable.getWriter();serialReader=port.readable.getReader();setConnection('USB');readSerial()}catch(e){log('USB: '+e.message)}};
 async function readSerial(){try{while(port&&port.readable){const {value,done}=await serialReader.read();if(done)break;if(value)parseIncoming(value)}}catch(e){log('Serial read stopped: '+e.message)}}
 function parseIncoming(bytes){rxBuffer.push(...bytes);if(rxBuffer.length>512)rxBuffer=rxBuffer.slice(-256);for(let i=0;i<rxBuffer.length-6;i++){if(rxBuffer[i]===0xff&&rxBuffer[i+1]===0x55){const len=rxBuffer[i+2];if(len<3||i+3+len>rxBuffer.length)continue;const frame=rxBuffer.slice(i+3,i+3+len);if(frame[1]===1){let val=null;if(frame.length>=7){const view=new DataView(new Uint8Array(frame.slice(3,7)).buffer);val=view.getFloat32(0,true)}else if(frame.length>=5)val=frame[3]|frame[4]<<8;if(Number.isFinite(val)&&val>=0&&val<500)updateDistance(val)}i+=2+len}}}
