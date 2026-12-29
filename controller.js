@@ -1,9 +1,9 @@
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,exploreRunId=0,alarmPlaying=false,lastDistance=null,distanceVersion=0,requestPending=false,seq=0,rxBuffer=[];
+const $=id=>document.getElementById(id);let writer=null,reader=null,device=null,server=null,characteristic=null,notifyCharacteristic=null,port=null,serialReader=null,connected=false,robotType='mbot1',robotName='My Robot',connectTransport='bluetooth',driveTimer=null,exploreTimer=null,exploreRunId=0,alarmPlaying=false,lastDistance=null,distanceVersion=0,requestPending=false,seq=0,rxBuffer=[];
 if(window.matchMedia('(max-width: 620px) and (pointer: coarse)').matches)document.body.classList.add('phone-mode');
 const log=(s)=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+s+'\n'+$('log').textContent).slice(0,1800)};
 const setConnection=(kind)=>{connected=true;$('dot').classList.add('on');$('connection').textContent='Connected · '+kind;$('linkTile').textContent=kind;log('Connected via '+kind)};
-const setDisconnected=()=>{connected=false;robotType='mbot1';writer=null;characteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
+const setDisconnected=()=>{connected=false;robotType='mbot1';writer=null;characteristic=null;notifyCharacteristic=null;port=null;$('dot').classList.remove('on');$('connection').textContent='Not connected';$('linkTile').textContent='None';stopDrive();stopExplore();log('Disconnected')};
 // Makeblock mBot serial protocol: FF 55, payload length, index, action, device, data.
 function makeblockFrame(action,deviceId,data=[]){const payload=[seq++&255,action,deviceId,...data];return new Uint8Array([0xff,0x55,payload.length,...payload]);}
 const i16=v=>{const n=Math.max(-255,Math.min(255,Math.round(v)));return [n&255,(n>>8)&255]};
@@ -43,7 +43,7 @@ $('confirmConnect').onclick=()=>{
 
 $('stop').onclick=stopDrive
 $('speed').value=100;$('speedValue').textContent='100%';$('speed').oninput=()=>$('speedValue').textContent=$('speed').value+'%';$('slow').onclick=()=>{$('speed').value=20;$('speedValue').textContent='20%'};$('normal').onclick=()=>{$('speed').value=100;$('speedValue').textContent='100%'};
-async function connectBluetooth(){try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');if(robotType!=='mbot1'){await connectCyberPiDiscovery();return;}device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000ffe1-0000-1000-8000-00805f9b34fb']});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();const svc=await server.getPrimaryService('0000ffe1-0000-1000-8000-00805f9b34fb');characteristic=await svc.getCharacteristic('0000ffe3-0000-1000-8000-00805f9b34fb');try{const notify=await svc.getCharacteristic('0000ffe2-0000-1000-8000-00805f9b34fb');await notify.startNotifications();notify.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength)))}catch(e){log('Connected, but sensor notifications are unavailable: '+e.message)}setConnection('Bluetooth · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}}
+async function connectBluetooth(){try{if(!navigator.bluetooth)throw Error('Web Bluetooth is unavailable. Try Chrome or Edge over HTTPS.');if(robotType!=='mbot1'){await connectCyberPiDiscovery();return;}device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000ffe1-0000-1000-8000-00805f9b34fb']});device.addEventListener('gattserverdisconnected',setDisconnected);server=await device.gatt.connect();const svc=await server.getPrimaryService('0000ffe1-0000-1000-8000-00805f9b34fb');characteristic=await svc.getCharacteristic('0000ffe3-0000-1000-8000-00805f9b34fb');try{const notify=await svc.getCharacteristic('0000ffe2-0000-1000-8000-00805f9b34fb');await notify.startNotifications();notifyCharacteristic=notify;notify.addEventListener('characteristicvaluechanged',e=>parseIncoming(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength)))}catch(e){log('Connected, but sensor notifications are unavailable: '+e.message)}setConnection('Bluetooth · '+(robotType==='ai-bot'?'AI Bot':'mBot profile'));}catch(e){log('Bluetooth: '+e.message);$('connection').textContent='Bluetooth unavailable';}}
 async function connectCyberPiDiscovery(){
  try{
   device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['device_information','battery_service']});
@@ -117,11 +117,34 @@ function parseIncoming(bytes){
   i=0;
  }
 }
-async function requestDistance(){// mCore ultrasonic request: sensor device 1, port 3.
+async function requestDistance(){// Match OWL's proven one-shot mCore read: request [id, GET, ultrasonic, port 3], then match FF 55 id type-2 float. The reply has no required CR/LF terminator.
  if(requestPending||!connected||robotType!=='mbot1')return;
  requestPending=true;
- try{await send(makeblockFrame(1,1,[3]))}catch(e){log('Distance request failed: '+e.message)}
- finally{requestPending=false}
+ try{
+  if(notifyCharacteristic){
+   const id=seq&255;
+   const value=await new Promise(async resolve=>{
+    let done=false;
+    const finish=v=>{if(done)return;done=true;clearTimeout(timeout);notifyCharacteristic.removeEventListener('characteristicvaluechanged',handler);resolve(v)};
+    const timeout=setTimeout(()=>finish(null),650);
+    const handler=e=>{
+     const a=new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength);
+     for(let i=0;i+8<=a.length;i++){
+      if(a[i]===0xff&&a[i+1]===0x55&&a[i+2]===id&&a[i+3]===2){
+       const v=new DataView(a.buffer,a.byteOffset+i+4,4).getFloat32(0,true);
+       finish(Number.isFinite(v)&&v>=0&&v<500?v:null);return;
+      }
+     }
+    };
+    notifyCharacteristic.addEventListener('characteristicvaluechanged',handler);
+    try{await send(makeblockFrame(1,1,[3]))}catch(e){finish(null);log('Distance request failed: '+e.message)}
+   });
+   if(value!==null)updateDistance(value);
+  }else{
+   // USB serial continues to use the stream parser.
+   await send(makeblockFrame(1,1,[3]));
+  }
+ }finally{requestPending=false}
 }
 async function readFreshDistance(timeout=900){
  const before=distanceVersion;
