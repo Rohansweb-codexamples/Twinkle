@@ -210,3 +210,37 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .robot-check{position:absolute;right:9px;top:9px;width:25px;height:25px;display:grid;place-items:center;border-radius:50%;background:#ff9b45;color:#24131a;font-weight:900;opacity:0;transform:scale(.8);transition:.16s}
 .robot-option.selected .robot-check{opacity:1;transform:scale(1)}
 @media(max-width:620px){.robot-picker{padding:18px}.robot-options{grid-template-columns:1fr;gap:9px}.robot-option{display:grid;grid-template-columns:104px 1fr;align-items:center;padding:9px}.robot-option img{height:92px}.robot-option-copy small{min-height:0}.robot-option-copy strong{font-size:16px}.robot-check{right:7px;top:7px}}
+
+/* Dedicated phone controller: only connection, robot, remote and explore */
+.phone-robot{display:none}
+@media(max-width:620px) and (pointer:coarse){
+ body.phone-mode .shell{padding:10px;min-height:100dvh;display:flex;flex-direction:column;gap:12px}
+ body.phone-mode .top{margin:0;padding:12px;border-radius:20px}
+ body.phone-mode .brand{display:none}
+ body.phone-mode .connects{width:100%;display:flex;gap:8px}
+ body.phone-mode .connects .status{flex:1;min-width:0;justify-content:center}
+ body.phone-mode #usb{display:none}
+ body.phone-mode .connects #bluetooth{flex:1;min-height:48px;font-size:14px}
+ body.phone-mode .dashboard{display:flex;flex-direction:column;gap:12px;flex:1}
+ body.phone-mode .dashboard>.panel{display:none!important}
+ body.phone-mode .dashboard>.control-card,
+ body.phone-mode .dashboard>.explore-card{display:flex!important;flex-direction:column;justify-content:center;grid-column:auto;grid-row:auto;padding:16px}
+ body.phone-mode .control-card .phone-robot{display:flex;justify-content:center;align-items:center;margin:0 auto 8px;width:100%;height:clamp(105px,22vh,170px);border-radius:20px;background:radial-gradient(ellipse,#ff9b4530,transparent 70%)}
+ body.phone-mode .phone-robot img{height:100%;max-width:100%;object-fit:contain}
+ body.phone-mode .control-card .hero,
+ body.phone-mode .control-card .drivehint,
+ body.phone-mode .control-card .speed,
+ body.phone-mode .control-card .actions,
+ body.phone-mode .control-card .warning{display:none!important}
+ body.phone-mode .drive{width:min(100%,360px);max-width:360px;gap:9px;margin:4px auto 0;grid-template-columns:repeat(3,minmax(0,1fr))}
+ body.phone-mode .drive button{height:clamp(58px,10vh,76px);font-size:27px;border-radius:22px}
+ body.phone-mode .drive button.stop{font-size:12px}
+ body.phone-mode .explore-card h2,
+ body.phone-mode .explore-card .sub,
+ body.phone-mode .explore-card .warning,
+ body.phone-mode #exploreStop{display:none!important}
+ body.phone-mode .explore-card .actions{display:flex;justify-content:center}
+ body.phone-mode #explore{width:100%;min-height:58px;font-size:15px;border-radius:18px}
+ body.phone-mode #exploreState{font-size:10px}
+ body.phone-mode .foot{display:none}
+}
